@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Ciprofloxacin Resistance Predictor</title>
+  <style>
+    :root {
+      --primary: #1f78b4;
+      --success: #33a02c;
+      --danger: #e31a1c;
+      --light: #f8f9fa;
+      --dark: #343a40;
+    }
+    body {
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      background: linear-gradient(135deg, #f5f7fa 0%, #c3cfe2 100%);
+      margin: 0; padding: 0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .container {
+      background: white;
+      padding: 2rem;
+      border-radius: 16px;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+      max-width: 500px;
+      width: 90%;
+    }
+    h1 {
+      text-align: center;
+      color: var(--primary);
+      margin-bottom: 1.5rem;
+      font-size: 1.6rem;
+    }
+    .form-group {
+      margin-bottom: 1rem;
+    }
+    label {
+      display: block;
+      margin-bottom: 0.4rem;
+      font-weight: 600;
+      color: var(--dark);
+    }
+    input, select {
+      width: 100%;
+      padding: 0.7rem;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      font-size: 1rem;
+    }
+    .antibiotic-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.8rem;
+      margin-top: 0.5rem;
+    }
+    button {
+      width: 100%;
+      padding: 0.9rem;
+      margin-top: 1.5rem;
+      background: var(--primary);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 1.1rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #166291; }
+    button:disabled { background: #aaa; cursor: not-allowed; }
+
+    .result {
+      margin-top: 1.5rem;
+      padding: 1rem;
+      border-radius: 8px;
+      text-align: center;
+      font-weight: 600;
+      display: none;
+    }
+    .resistant { background: #ffe6e6; color: var(--danger); border: 1px solid #ffb3b3; }
+    .susceptible { background: #e6f7e6; color: var(--success); border: 1px solid #b3e6b3; }
+
+    .prob-bar {
+      height: 12px;
+      background: #eee;
+      border-radius: 6px;
+      margin: 0.8rem 0;
+      overflow: hidden;
+      display: none;
+    }
+    .prob-fill {
+      height: 100%;
+      background: linear-gradient(90deg, #33a02c, #ffbf00, #e31a1c);
+      width: 0%;
+      transition: width 0.6s ease;
+    }
+    .explanation {
+      font-size: 0.9rem;
+      color: #555;
+      margin-top: 1rem;
+      line-height: 1.5;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Ciprofloxacin Resistance Predictor</h1>
+    <form id="predictForm">
+      <div class="form-group">
+        <label>Age</label>
+        <input type="number" id="age" min="0" max="120" required placeholder="e.g. 45">
+      </div>
+
+      <div class="form-group">
+        <label>Gender</label>
+        <select id="gender" required>
+          <option value="">Select</option>
+          <option value="M">Male</option>
+          <option value="F">Female</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>ESBL Status</label>
+        <select id="esbl" required>
+          <option value="">Select</option>
+          <option value="YES">YES</option>
+          <option value="NO">NO</option>
+        </select>
+      </div>
+
+      <div class="form-group">
+        <label>Antibiotic Resistance (Check = Resistant)</label>
+        <div class="antibiotic-grid">
+          <div><label><input type="checkbox" class="abx" data-name="Ampicillin"> Ampicillin</label></div>
+          <div><label><input type="checkbox" class="abx" data-name="Cefalotin"> Cefalotin</label></div>
+          <div><label><input type="checkbox" class="abx" data-name="Ceftazidime"> Ceftazidime</label></div>
+          <div><label><input type="checkbox" class="abx" data-name="Gentamicin"> Gentamicin</label></div>
+          <div><label><input type="checkbox" class="abx" data-name="Fosfomycin"> Fosfomycin</label></div>
+          <div><label><input type="checkbox" class="abx" data-name="Nalidixic acid"> Nalidixic acid</label></div>
+          <div><label><input type="checkbox" class="abx" data-name="Amikacin"> Amikacin</label></div>
+        </div>
+      </div>
+
+      <button type="submit" id="submitBtn">Predict</button>
+    </form>
+
+    <div id="result" class="result"></div>
+    <div id="probBar" class="prob-bar"><div class="prob-fill"></div></div>
+    <div id="explanation" class="explanation"></div>
+  </div>
+
+  <script>
+    const form = document.getElementById('predictForm');
+    const resultDiv = document.getElementById('result');
+    const probBar = document.getElementById('probBar');
+    const probFill = document.querySelector('.prob-fill');
+    const explanation = document.getElementById('explanation');
+    const submitBtn = document.getElementById('submitBtn');
+
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      submitBtn.disabled = true;
+      submitBtn.textContent = "Predicting...";
+
+      const antibiotics = {};
+      document.querySelectorAll('.abx').forEach(cb => {
+        antibiotics[cb.dataset.name] = cb.checked ? "R" : "S";
+      });
+
+      const payload = {
+        AGE: parseInt(document.getElementById('age').value),
+        Gender: document.getElementById('gender').value,
+        ESBL: document.getElementById('esbl').value,
+        ...antibiotics
+      };
+
+      try {
+        const res = await fetch('/predict', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+
+        const data = await res.json();
+
+        if (data.error) throw new Error(data.error);
+
+        const prob = data.probability;
+        const isResistant = prob >= 0.5;
+        resultDiv.textContent = isResistant ? "RESISTANT" : "SUSCEPTIBLE";
+        resultDiv.className = `result ${isResistant ? 'resistant' : 'susceptible'}`;
+        resultDiv.style.display = 'block';
+
+        probFill.style.width = `${prob * 100}%`;
+        probBar.style.display = 'block';
+
+        explanation.innerHTML = `
+          <strong>Top Driver:</strong> ${data.top_feature} resistance<br>
+          Confidence: ${(prob * 100).toFixed(1)}%
+        `;
+        explanation.style.display = 'block';
+
+      } catch (err) {
+        resultDiv.textContent = "Error: " + err.message;
+        resultDiv.className = "result resistant";
+        resultDiv.style.display = 'block';
+      } finally {
+        submitBtn.disabled = false;
+        submitBtn.textContent = "Predict";
+      }
+    });
+  </script>
+</body>
+</html>
